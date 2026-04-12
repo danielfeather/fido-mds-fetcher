@@ -1,4 +1,6 @@
-use jsonwebtoken::{DecodingKey, Validation};
+use std::fmt::format;
+
+use jsonwebtoken::{DecodingKey, Validation, crypto::JwtVerifier, jwk::Jwk};
 use serde::Deserialize;
 
 const MDS_URL: &'static str = "https://mds3.fidoalliance.org/";
@@ -20,21 +22,26 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     std::fs::write("root.crt", &cert)?;
 
-    let validation = Validation::new(jsonwebtoken::Algorithm::RS256);
+    let mut validation = Validation::new(jsonwebtoken::Algorithm::RS256);
 
-    std::fs::write("blob.txt", &body)?;
+    validation.set_required_spec_claims::<&str>(&[]);
+    validation.validate_exp = false;
 
-    // let header = jsonwebtoken::decode_header(&body)?;
+    let headers = jsonwebtoken::decode_header(&body)?;
 
-    // let Some(chain) = header.x5c_der()? else {
-    //     return Err("No certificate chain provided".into());
-    // };
+    let x5c = headers.x5c.ok_or("No certificate chain")?;
+    let signing_cert = x5c.first().ok_or("No certificate found")?.as_str();
+    let armored_cert = armor(signing_cert);
 
-    let key = DecodingKey::from_jwk(&cert);
+    let key = DecodingKey::from_rsa_pem(armored_cert.as_bytes())?;
 
     let token = jsonwebtoken::decode::<Metadata>(body, &key, &validation)?;
 
     println!("{token:#?}");
 
     Ok(())
+}
+
+fn armor(b64: &str) -> String {
+    format!("-----BEGIN CERTIFICATE-----\n{b64}\n-----END CERTIFICATE-----")
 }
